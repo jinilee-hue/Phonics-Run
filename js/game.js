@@ -45,7 +45,7 @@ const G = {
   screen: 'title', idx: 0, lv: null, t: 0, hearts: HEARTS, coins: 0, got: [], said: [], lost: 0, wrong: 0, falls: 0,
   phase: 'play',            // play | dead | say | enter | done
   phaseT: 0, safe: { x: 0, y: 0, z: 0 }, camY: 0, lockedAt: -9, taught: false,
-  auto: null, autoJump: false, demoTok: 0, sayTok: 0, jumped: false, jumpTold: false, firstGood: true, ready: false,
+  auto: null, autoJump: false, demoTok: 0, sayTok: 0, jumped: false, jumpTold: false, praiseAny: false, praiseRun: 0, ready: false,
 };
 const cam = { pos: new THREE.Vector3(0, 5, 10), look: new THREE.Vector3(0, 1, -6) };
 
@@ -201,7 +201,7 @@ function resetRun() {
   const d0 = parseFloat(qs.get('d'));                         // ?d=60: start 60 along the course (tests)
   if (G.screen === 'play' && isFinite(d0) && !G.usedX) { G.usedX = true; P.z = -d0; P.y = 12; P.grounded = false; }
   Object.assign(G, { cheerT: 0, ent: null, lastInput: 0, lastHelp: -99, helping: false, hearts: HEARTS, coins: 0, banked: false, got: [], said: [], lost: 0, wrong: 0, falls: 0, t: 0, phase: 'play', phaseT: 0,
-    safe: { x: P.x, y: P.y, z: P.z }, camY: P.y, lockedAt: -9, firstGood: true, jumpTold: false, ready: false });
+    safe: { x: P.x, y: P.y, z: P.z }, camY: P.y, lockedAt: -9, praiseAny: false, praiseRun: 0, jumpTold: false, ready: false });
   cam.snap = true;
   runner.root.position.set(P.x, P.y, P.z); runner.root.scale.setScalar(1); runner.yaw = 0.3; runner.flash = 0;
   if (L.gate) Object.assign(L.gate, { open: 0, opening: false, glow: 0 });
@@ -431,11 +431,11 @@ function touchItems() {
         takeCard(it); G.got.push(it.word); drawSlots();
         A.sfx.good(); popText(mWord(it.word), '', it.x, cy + 1.1, it.z);
         const all = G.got.length === L.words.length;
-        if (G.firstGood && !G.auto) { G.firstGood = false; A.seq(['w:' + it.word, 0.1, 't:' + pick(['good1', 'good2', 'good3'])]); }
+        if (!G.auto && praiseNow(true)) A.seq(['w:' + it.word, 0.1, 't:' + pick(['good1', 'good2', 'good3'])]);
         else A.say('w:' + it.word);
         if (all) wakeGate();
       } else if (P.inv <= 0) {
-        takeCard(it); hurt('wrong');
+        takeCard(it); hurt('wrong'); if (!G.auto) praiseNow(false);
         const lostC = Math.min(TRAP_COST, G.coins); G.coins -= lostC; drawCoins(false, lostC > 0);
         A.sfx.bad(); A.seq(['w:' + it.word, 0.1, 't:oops']);
         popText(it.word, 'bad', it.x, cy + 1.1, it.z);
@@ -546,6 +546,18 @@ function enterGate(dt) {
 // recogniser) → the turn is skipped, no coins. phonics-api first; its verdict is final.
 const fakes = (qs.get('fake') || '').split(',').filter(Boolean);
 const canSpeak = () => qs.has('fake') || (window.Mic && Mic.state === 'on' && ((window.PhonicsAPI && PhonicsAPI.usable()) || (window.STT && STT.state !== 'error')));
+// praise only at the moments that matter (user 2026-12-02: "게임 중간에 독려를 너무 많이 하는것도 학습에 방해가 되는거 같아" — the
+// phonics games' shared rule): the level's first success, then each time the successes in a row reach 3 (the count starts
+// again from 0 after that, and after a miss). The level's end keeps its own line. Every other success keeps its sound, the
+// word and the sparkle — only the praise voice is left out. Successes: an m picture taken, a word said right at the gate;
+// misses: a wrong picture taken, a word that didn't pass or was jumped.
+function praiseNow(ok) {
+  if (!ok) { G.praiseRun = 0; return false; }
+  G.praiseRun++;
+  if (!G.praiseAny) { G.praiseAny = true; return true; }
+  if (G.praiseRun >= 3) { G.praiseRun = 0; return true; }
+  return false;
+}
 async function sayTurn() {
   if (G.phase !== 'play') return;
   G.phase = 'say';
@@ -572,7 +584,7 @@ async function sayTurn() {
       if (t === 0) { await A.say(v === 'silence' ? 't:sayit' : 't:again'); if (!alive() || G.jumped) break; await chant(w); if (!alive()) return; }
     }
     $('sayJump').classList.remove('pulse');
-    if (G.jumped) { markDot(i, 'skip'); continue; }
+    if (G.jumped) { markDot(i, 'skip'); praiseNow(false); continue; }
     if (v === null) { markDot(i, 'skip'); break; }            // the recogniser can't judge: stop asking, no coins
     if (v === 'ok') {
       G.said.push(w); drawSlots(); markDot(i, 'ok');
@@ -581,9 +593,9 @@ async function sayTurn() {
       popText(`+${SAY_REWARD}${COIN_I}`, 'plus', P.x, P.y + 2.8);
       E.burst(new THREE.Vector3(G.lv.gate.x, G.lv.gate.top + 2.2, -1.2), 0xfff3a0, 0.8);
       G.lv.gate.glow = Math.min(0.95, 0.4 + 0.55 * (G.said.length / G.got.length));
-      await A.say('t:' + pick(['great1', 'great2', 'great3'])); if (!alive()) return;
+      if (praiseNow(true)) { await A.say('t:' + pick(['great1', 'great2', 'great3'])); if (!alive()) return; }
     } else {
-      markDot(i, 'skip');
+      markDot(i, 'skip'); praiseNow(false);
       await A.say('t:goodtry'); if (!alive()) return;
     }
   }
