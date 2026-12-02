@@ -604,6 +604,7 @@ async function listenOnce(w, t) {
   mic.className = 'smic listen'; A.sfx.listen(); A.setListening(true);
   try {
     if (qs.has('fake')) { await wait(700); mic.className = 'smic think'; await wait(300); return fakes.length ? fakes.shift() : 'ok'; }
+    await wait(250);   // the tutor's line / chant just ended: let its last syllable leave the speaker (js/mic.js keeps every frame of the listen)
     const r = await Mic.listen({ waitMs: t ? 5000 : 4500, onLevel: v => mic.style.setProperty('--lv', v.toFixed(2)), aborted: () => G.jumped || G.screen !== 'play' });
     if (r.kind === 'aborted') return 'unclear';
     if (r.kind === 'nomic') return null;
