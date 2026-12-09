@@ -12,7 +12,7 @@ import * as E from './env.js';
 import { Tata } from './tata.js';
 import { LEVELS, LESSONS, buildLevel, updateLifts, PHON, course, lessonOf, picOf } from './level.js';
 import * as W from './worlds.js';
-import { updateItems, takeCard, takeCoin } from './items.js';
+import { updateItems, takeCard, takeCoin, setCoinLetter } from './items.js';
 import * as A from './audio.js';
 import { ICON, refreshCoin } from './icons3d.js';
 import { ITEMS, itemById } from './outfits.js';
@@ -822,7 +822,9 @@ function drawLesson() {
   const L = LS();
   $('lessonTag').innerHTML = `<span>Lesson ${L.n}</span><b>${L.tag}</b>`;
   $('lessonTag').setAttribute('aria-label', `Lesson ${L.n}, ${L.label}`);
+  if (L.sound !== coinCh) { coinCh = L.sound; setCoinLetter(L.sound); refreshCoin(L.sound); }   // the coins carry the lesson's letter
 }
+let coinCh = 'm';
 const lt = $('btnLang');
 const showLang = () => { lt.dataset.l = A.lang(); lt.setAttribute('aria-pressed', A.lang() === 'ko'); lt.querySelectorAll('.flag').forEach(f => f.classList.toggle('on', f.dataset.l === A.lang())); };
 showLang();

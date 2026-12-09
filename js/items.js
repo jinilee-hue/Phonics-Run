@@ -51,7 +51,10 @@ export function makeCard(parent, word, isM, x, y, z = 0, src) {
 }
 
 const coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.085, 36).rotateX(Math.PI / 2);
-const coinFace = canvasTex(128, 128, g => {
+// the coin shows the lesson's letter (user 2026-12-09: "과 글자로 바꿔"; it was always m) — setCoinLetter redraws the face
+let coinCh = 'm';
+const drawCoinFace = (g, ch) => {
+  g.clearRect(0, 0, 128, 128);
   const gr = g.createRadialGradient(54, 48, 6, 64, 64, 64);
   gr.addColorStop(0, '#fff3a8'); gr.addColorStop(0.55, '#ffd23f'); gr.addColorStop(1, '#f2a516');
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
@@ -59,10 +62,17 @@ const coinFace = canvasTex(128, 128, g => {
   // the m's INK centred on the face (user 2026-11-24 "동전의 m자가 너무 위로 치우쳤어"): 'middle' centres the em box, not the
   // x-height letter, and the old fixed nudge put it high — measure the glyph and centre its bounding box
   g.font = '800 84px "Baloo 2", "Arial Rounded MT Bold", sans-serif'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-  const mm = g.measureText('m'), mx = 64 - (mm.actualBoundingBoxRight - mm.actualBoundingBoxLeft) / 2, my = 64 + (mm.actualBoundingBoxAscent - mm.actualBoundingBoxDescent) / 2;
-  g.fillStyle = '#e48f0c'; g.fillText('m', mx + 1.5, my + 2);
-  g.fillStyle = '#fff7c8'; g.fillText('m', mx - 0.5, my - 0.5);
-});
+  const mm = g.measureText(ch), mx = 64 - (mm.actualBoundingBoxLeft + mm.actualBoundingBoxRight) / 2 + mm.actualBoundingBoxLeft, my = 64 + (mm.actualBoundingBoxAscent - mm.actualBoundingBoxDescent) / 2;
+  g.fillStyle = '#e48f0c'; g.fillText(ch, mx + 1.5, my + 2);
+  g.fillStyle = '#fff7c8'; g.fillText(ch, mx - 0.5, my - 0.5);
+};
+const coinFace = canvasTex(128, 128, g => drawCoinFace(g, coinCh));
+export function setCoinLetter(ch) {
+  if (!ch || ch === coinCh) return;
+  coinCh = ch;
+  drawCoinFace(coinFace.image.getContext('2d'), ch);
+  coinFace.needsUpdate = true;
+}
 coinFace.center.set(0.5, 0.5); coinFace.rotation = Math.PI / 2;   // the cap UV of a cylinder turned to face +z lies on its side
 const coinMats = [
   std(0xf5b41e, 0.32, { metalness: 0.25, emissive: 0x6a3a00, emissiveIntensity: 0.35 }),

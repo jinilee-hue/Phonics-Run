@@ -97,6 +97,7 @@ function crackedHeart() {
   const g = new THREE.Group(); g.add(half(-1), half(1));
   return g;
 }
+let COIN_CH = 'm';   // the lesson's letter on the coin (refreshCoin(letter); user 2026-12-09)
 function coin() {
   const tex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
@@ -105,8 +106,8 @@ function coin() {
     x.strokeStyle = '#e48f0c'; x.lineWidth = 14; x.beginPath(); x.arc(128, 128, 100, 0, Math.PI * 2); x.stroke();
     // the m centred by its own ink, like the coins in the course (items.js)
     x.font = '800 168px "Baloo 2", "Arial Rounded MT Bold", sans-serif'; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
-    const mm = x.measureText('m'), mx = 128 - (mm.actualBoundingBoxRight - mm.actualBoundingBoxLeft) / 2, my = 128 + (mm.actualBoundingBoxAscent - mm.actualBoundingBoxDescent) / 2;
-    x.fillStyle = '#e48f0c'; x.fillText('m', mx + 3, my + 4); x.fillStyle = '#fff7c8'; x.fillText('m', mx - 1, my - 1);
+    const mm = x.measureText(COIN_CH), mx = 128 - (mm.actualBoundingBoxLeft + mm.actualBoundingBoxRight) / 2 + mm.actualBoundingBoxLeft, my = 128 + (mm.actualBoundingBoxAscent - mm.actualBoundingBoxDescent) / 2;
+    x.fillStyle = '#e48f0c'; x.fillText(COIN_CH, mx + 3, my + 4); x.fillStyle = '#fff7c8'; x.fillText(COIN_CH, mx - 1, my - 1);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.center.set(0.5, 0.5); t.rotation = Math.PI / 2; return t;
   })();
   const side = new THREE.MeshPhysicalMaterial({ color: 0xf5b21e, roughness: 0.3, metalness: 0.35, clearcoat: 0.6, emissive: 0x5a3000, emissiveIntensity: 0.25 });
@@ -147,4 +148,4 @@ export function renderIcons() {
   return I;
 }
 export const ICON = renderIcons();
-export function refreshCoin() { ICON.coin = shot(coin(), { yaw: -0.45, pitch: -0.15 }); document.documentElement.style.setProperty('--ic-coin', `url("${ICON.coin}")`); }
+export function refreshCoin(ch = COIN_CH) { COIN_CH = ch; ICON.coin = shot(coin(), { yaw: -0.45, pitch: -0.15 }); document.documentElement.style.setProperty('--ic-coin', `url("${ICON.coin}")`); }
