@@ -97,8 +97,8 @@ export async function seq(list, gap = 0.06) {
     await wait(gap * 1000);
   }
 }
-/** "/m/ /m/ moon" */
-export const chant = w => seq(['s:m', 0.1, 's:m', 0.18, 'w:' + w], 0.04);
+/** "/m/ /m/ moon" — the lesson's sound (s = 'm', 'a', 's' …) twice, then the word */
+export const chant = (w, s = 'm') => seq(['s:' + s, 0.1, 's:' + s, 0.18, 'w:' + w], 0.04);
 export function stopVoice(keepSeq) {
   if (!keepSeq) { voiceSeq++; seqTok++; }
   if (voice) { const v = voice; voice = null; try { v.src.onended = null; v.src.stop(); } catch (e) { /* ignore */ } v.src._fin?.(); }

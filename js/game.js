@@ -3,11 +3,14 @@
 // level is in the bag, the gate wakes up: say each word to it (phonics-api, on-device whisper as backup) and go through.
 // Costs: a wrong picture = −1 heart and −2 coins, a fall = −1 heart (3 hearts). Coins go to the wallet → the SHOP
 // (things for Tata to wear). First game of a visit: Tata's how-to demo (SKIP).
-// ?level=N (1..3) · ?x=NN start there · ?nohint no demo · ?fake=ok,wrong… scripted speech verdicts · ?capture=1 tests step time
+// FPR K Lessons 1-10 (js/lessons.js): the lesson is the learning level, the five worlds the steps inside it — a cleared
+// world → the next world; after world 5 → the next lesson at world 1; out of hearts twice in a row → one world back.
+// ?lesson=N (1..10) &step=K (1..5, or ?level=K) start there (QA: it becomes the saved place) · ?d=NN start that far along ·
+// ?nohint no demo · ?fake=ok,wrong… scripted speech verdicts · ?capture=1 tests step time
 import * as THREE from 'three';
 import * as E from './env.js';
 import { Tata } from './tata.js';
-import { LEVELS, buildLevel, updateLifts, PHON } from './level.js';
+import { LEVELS, LESSONS, buildLevel, updateLifts, PHON, course, lessonOf, picOf } from './level.js';
 import * as W from './worlds.js';
 import { updateItems, takeCard, takeCoin } from './items.js';
 import * as A from './audio.js';
@@ -42,7 +45,7 @@ const HEARTS = 3, TRAP_COST = 2, SAY_REWARD = 3;
 const runner = new Tata(E.scene, { puff: E.puff });
 const P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: Math.PI, grounded: true, ground: null, coyote: 0, buffer: 0, inv: 0, lock: 0, hurt: 0, air2: false };
 const G = {
-  screen: 'title', idx: 0, lv: null, t: 0, hearts: HEARTS, coins: 0, got: [], said: [], lost: 0, wrong: 0, falls: 0,
+  screen: 'title', idx: 0, lesson: 1, lv: null, t: 0, hearts: HEARTS, coins: 0, got: [], said: [], lost: 0, wrong: 0, falls: 0,
   phase: 'play',            // play | dead | say | enter | done
   phaseT: 0, safe: { x: 0, y: 0, z: 0 }, camY: 0, lockedAt: -9, taught: false,
   auto: null, autoJump: false, demoTok: 0, sayTok: 0, jumped: false, jumpTold: false, praiseAny: false, praiseRun: 0, ready: false,
@@ -59,11 +62,18 @@ function loadSave() {
   // the courses changed (3 levels → 5 worlds): old stars meant other maps — start the worlds afresh (coins, clothes stay).
   // (user: "맵은 두군데 끝나믄 모든 레벨을 다 깼다고 하는데" — the old 1–3 stars made it start at world 4)
   if (s.course !== COURSE) { s.stars = {}; s.course = COURSE; try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ } }
+  // the place to continue (lessons 1-10 × worlds 1-5, 2026-12-08). A save from before lessons keeps its place: the first
+  // world not cleared yet = lesson 1 at that world; all five cleared = lesson 1 done → lesson 2, world 1
+  if (!s.prog) {
+    const open = LEVELS.findIndex(L => !(s.stars[L.id] > 0));
+    s.prog = open >= 0 ? { lesson: 1, step: open + 1, poor: 0 } : { lesson: 2, step: 1, poor: 0 };
+  }
   return s;
 }
+// stars per world of a lesson: lesson 1 keeps the old keys ('1'..'5'), the others '<lesson>.<world>'
+const starKey = (n, id) => (n === 1 ? String(id) : `${n}.${id}`);
 let save = loadSave();
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* private mode */ } }
-const unlocked = i => i === 0 || (save.stars[LEVELS[i - 1].id] || 0) > 0;
 const outfit = () => Object.fromEntries(Object.values(save.worn).map(k => [k, true]));
 runner.setOutfit(outfit());
 
@@ -151,11 +161,13 @@ function drawHearts(lostIdx = -1) {
   $('hearts').innerHTML = Array.from({ length: n }, (_, i) => `<img class="${i === lostIdx ? 'gone' : ''}" src="${ICON.heartOn}" alt="" draggable="false">`).join('');
   if (lostIdx >= 0) setTimeout(() => { if (G.hearts < n) drawHearts(); }, 650);
 }
+const LS = () => lessonOf(G.lesson);                 // the lesson being played (js/lessons.js)
+const pic = w => picOf(G.lesson, w);
 function drawSlots() {
-  const words = G.lv.words;
+  const words = G.lv.words, l = LS().sound;
   $('slots').innerHTML = words.map((_, i) => {
     const w = G.got[i];
-    return `<div class="slot${w ? ' got' : ''}${w && G.said.includes(w) ? ' said' : ''}">${w ? `<img src="assets/words/${w}.png" alt="${w}">` : ''}</div>`;
+    return `<div class="slot${w ? ' got' : ''}${w && G.said.includes(w) ? ' said' : ''}" data-l="${l}">${w ? `<img src="${pic(w)}" alt="${w}">` : ''}</div>`;
   }).join('');
   $('slots').classList.toggle('done', G.got.length === words.length);
 }
@@ -180,19 +192,23 @@ function popText(html, cls, x, y, z = 0) {
   $('pops').appendChild(el);
   setTimeout(() => el.remove(), 1400);
 }
-const mWord = w => `<b>${w[0]}</b>${w.slice(1)}`;
+const mWord = w => {
+  const L = LS(), k = L.kind === 'vowel' ? Math.max(0, w.indexOf(L.sound)) : 0;
+  return `${w.slice(0, k)}<b>${w[k]}</b>${w.slice(k + 1)}`;
+};
 // the coin beside a floating −2 / +3, so it reads as coins (user 2026-11-24 "잘못된 카드 선택시 -2는 무슨 점수야?")
 const COIN_I = '<i class="pop-coin"></i>';
 
 // ---------------------------------------------------------------- level flow
 function setScreen(s) { G.screen = s; app.dataset.screen = s; }
-function load(idx) {
+function load(idx, lesson = G.lesson) {
   G.lv?.dispose();
-  G.idx = idx;
-  G.lv = buildLevel(LEVELS[idx], SIDE());
+  G.idx = idx; G.lesson = lesson;
+  G.lv = buildLevel(course(lesson, idx), SIDE());
   // build every shader of the new world now (a new kind of object coming into view first otherwise stalls a frame)
   try { E.renderer.compile(E.scene, E.camera); } catch (e) { /* compile later, on first draw */ }
-  A.preload([...G.lv.items.filter(i => i.kind === 'card').map(i => 'w:' + i.word), 's:m']);
+  A.preload([...G.lv.items.filter(i => i.kind === 'card').map(i => 'w:' + i.word), 's:' + LS().sound]);
+  drawLesson();
   resetRun();
 }
 function resetRun() {
@@ -211,16 +227,18 @@ function resetRun() {
   drawHearts(); drawSlots(); drawCoins();
 }
 let micAsked = false;
-function startLevel(idx) {
-  if (!unlocked(idx) && !qs.has('level')) idx = continueLevel();
+// the lesson's how-to: "/s/ /s/ collect the pictures that start with this sound" — in a vowel lesson (cat, fin: the sound
+// may be in the middle) "… the pictures with this sound"
+const howto = () => { const s = 's:' + LS().sound; return [s, 0.1, s, 0.2, LS().kind === 'vowel' ? 't:howtov' : 't:howto']; };
+function startLevel(idx, lesson = G.lesson) {
   A.unlock(); A.sfx.tap(); A.music(true, trackOf(idx)); A.stopVoice();
-  if (G.idx !== idx || !G.lv || G.lv.dirty) load(idx);
+  if (G.idx !== idx || G.lesson !== lesson || !G.lv || G.lv.dirty) load(idx, lesson);
   G.lv.dirty = true;
   setScreen('play');
   resetRun();
   const go = () => {
     if (!G.taught && idx === 0 && !qs.has('nohint')) teachDemo();
-    else A.seq(['s:m', 0.1, 's:m', 0.2, 't:howto']);
+    else A.seq(howto());
   };
   // the microphone is asked once, at START, before anything is said (the gate's say-it turn needs it; a "please allow"
   // line during the demo would cut the demo's lines); the on-device recogniser starts loading meanwhile
@@ -245,7 +263,7 @@ function toTitle() {
   for (const k of Object.keys(keys)) press(k, false);
   setScreen('title');
   const c = continueLevel();
-  if (G.lv.dirty || c !== G.idx) load(c); else resetRun();
+  if (G.lv.dirty || c.idx !== G.idx || c.lesson !== G.lesson) load(c.idx, c.lesson); else resetRun();
   drawLevels();
 }
 
@@ -271,7 +289,7 @@ async function teachDemo() {
   const d = () => -P.z;
   await wait(400); if (!alive()) return;
   await A.say('t:hello'); if (!alive()) return;
-  await A.seq(['s:m', 0.1, 's:m', 0.2, 't:howto']); if (!alive()) return;
+  await A.seq(howto()); if (!alive()) return;
   pointHand(SIDE() ? 'bRight' : 'joy');
   await A.say('t:demo1'); if (!alive()) return;
   stick(SIDE() ? 0 : -0.35, -1);                               // run up and a little left: to the moon card
@@ -316,34 +334,52 @@ function gameOver() {
   G.phase = 'done';
   bank();
   setTimeout(() => { if (G.screen === 'play') { setScreen('over'); A.say('t:over'); } }, 700);
-  record(false);
+  plan(false); record(false);
+}
+/** the next place (phonics-kit README 「공통 규칙: 레벨」): a cleared world (Run's 'well done' — as before, a clear opens the
+ *  next world) → the next world; after world 5 → the next lesson at world 1 (after lesson 10's world 5: stay there).
+ *  Out of hearts → the same world again; twice in a row → one world back (never below world 1, never an earlier lesson).
+ *  Playing a world behind the saved place again (Play Again after a clear) leaves the place as it is. */
+function plan(won) {
+  if (G.auto) return;
+  const p = save.prog, cur = { lesson: G.lesson, step: G.idx + 1 };
+  if (cur.lesson < p.lesson || (cur.lesson === p.lesson && cur.step < p.step)) return;
+  let { lesson, step } = cur, poor = cur.lesson === p.lesson && cur.step === p.step ? p.poor || 0 : 0;
+  if (won) {
+    poor = 0;
+    if (step < LEVELS.length) step++;
+    else if (lesson < LESSONS.length) { lesson++; step = 1; }
+  } else if (++poor >= 2) { step = Math.max(1, step - 1); poor = 0; }
+  save.prog = { lesson, step, poor };
+  writeSave();
 }
 function bank() { if (G.banked || G.auto) return; save.wallet = (save.wallet || 0) + G.coins; G.banked = true; writeSave(); }
 function record(won) {
   try {
     window.PhonicsProgress?.played(GAME_ID, {
-      level: LEVELS[G.idx].id, won, stars: won ? starsFor() : 0, words: G.got.length, said: G.said.length, coins: G.coins,
+      level: LEVELS[G.idx].id, lesson: G.lesson, won, stars: won ? starsFor() : 0, words: G.got.length, said: G.said.length, coins: G.coins,
       wrong: G.wrong, falls: G.falls, time: Math.round(G.t * 10) / 10,
-    }, { higher: ['said'], lower: ['wrong', 'falls'] });
-    if (won) window.PhonicsProgress?.setLevel(GAME_ID, Math.min(LEVELS.length, LEVELS[G.idx].id + 1));
+    }, { higher: ['said', 'lesson'], lower: ['wrong', 'falls'] });
+    if (won) window.PhonicsProgress?.setLevel(GAME_ID, save.prog.step);    // the world to continue from (as before); the lesson is in save.prog
   } catch (e) { /* ignore */ }
 }
 const starsFor = () => Math.max(1, 3 - G.lost);
 function levelClear() {
   G.phase = 'done';
-  const stars = starsFor(), id = LEVELS[G.idx].id;
+  const stars = starsFor(), id = starKey(G.lesson, LEVELS[G.idx].id);
   save.stars[id] = Math.max(save.stars[id] || 0, stars);
-  bank(); record(true);
+  plan(true); bank(); record(true);
   $('stars').innerHTML = [0, 1, 2].map(i => STAR_SVG(i < stars)).join('');
-  $('gotList').innerHTML = G.got.map(w => `<img class="${G.said.includes(w) ? 'said' : ''}" src="assets/words/${w}.png" alt="${w}">`).join('');
+  $('gotList').innerHTML = G.got.map(w => `<img class="${G.said.includes(w) ? 'said' : ''}" src="${pic(w)}" alt="${w}">`).join('');
   $('coinsEnd').textContent = '+' + G.coins;                     // what this level earned (the purse is in the HUD)
-  $('cNext').hidden = G.idx >= LEVELS.length - 1;
+  // → the saved place: the next world, or world 1 of the next lesson (none after lesson 10's last world)
+  $('cNext').hidden = save.prog.lesson === G.lesson && save.prog.step === G.idx + 1;
   const g = G.lv.gate;
   Object.assign(P, { x: g.x + g.nx * 2.2, y: g.top, z: g.z + g.nz * 2.2, vx: 0, vy: 0, vz: 0, grounded: true });
   runner.root.scale.setScalar(1); runner.root.position.set(P.x, P.y, P.z); G.ent = null;
   setScreen('clear');
   A.sfx.clear();
-  const last = LEVELS.every((L, i) => (save.stars[L.id] || 0) > 0 || i === G.idx) && G.idx === LEVELS.length - 1;
+  const last = G.idx === LEVELS.length - 1;                       // the lesson's last world: "you ran through every world!"
   setTimeout(() => A.say(last ? 't:allclear' : 't:clear'), 900);
 }
 
@@ -608,7 +644,7 @@ async function chant(w) {
   const word = $('sayWord'), m = word.querySelector('b');
   const hop = el => { if (!el) return; el.classList.remove('hop'); void el.offsetWidth; el.classList.add('hop'); };
   hop(m); setTimeout(() => hop(m), 520); setTimeout(() => hop(word), 1050);
-  await A.chant(w);
+  await A.chant(w, LS().sound);
 }
 /** one listen: 'ok' | 'wrong' | 'unclear' | 'silence' | null (no recogniser) */
 async function listenOnce(w, t) {
@@ -628,7 +664,7 @@ async function listenOnce(w, t) {
 }
 /** the company phonics-api first (key on this device) — its verdict stands; the on-device whisper only when it can't judge */
 async function judgeSpeech(pcm16k, target) {
-  const rv = G.got.filter(x => x !== target).concat(['egg', 'lid', 'ten']);
+  const rv = G.got.filter(x => x !== target).concat(LS().traps.slice(0, 3));    // (lesson 1: egg, lid, ten as before)
   if (window.PhonicsAPI && PhonicsAPI.usable()) {
     const r = await PhonicsAPI.analyze(PhonicsAPI.encodeWav(pcm16k, 16000), target);
     if (r.ok) {
@@ -644,7 +680,7 @@ $('sayJump').innerHTML = JUMP_SVG;
 $('sayJump').addEventListener('click', () => { if (G.phase !== 'say' || G.jumped) return; A.sfx.tap(); G.jumped = true; A.stopVoice(); });
 $('sayListen').addEventListener('click', () => { if (G.phase === 'say' && !A.voiceBusy() && $('sayMic').className !== 'smic listen') chant($('sayWord').dataset.w); });
 function showSayCard(w, i) {
-  $('sayImg').src = `assets/words/${w}.png`;
+  $('sayImg').src = pic(w);
   $('sayMic').className = 'smic';
   const box = $('say'); box.classList.remove('in'); void box.offsetWidth; box.classList.add('show', 'in');   // visible first: then it can be measured
   const sw = $('sayWord');
@@ -766,20 +802,26 @@ function tick(dt) {
 }
 
 // ---------------------------------------------------------------- title: levels, language, phonics-api key, shop
-// levels are not picked (launcher rule "레벨: 고르지 않고 잘하면 자동으로"): START continues with the first level not yet
-// cleared; with all cleared, the one with the fewest stars. The row only shows progress.
+// levels are not picked (launcher rule "레벨: 고르지 않고 잘하면 자동으로"): START continues at the saved place — the lesson
+// and its world (plan() moves it after every game). The (hidden) row only shows the lesson's worlds.
 function continueLevel() {
-  const open = LEVELS.findIndex(L => !(save.stars[L.id] > 0));
-  if (open >= 0) return open;
-  let best = 0; LEVELS.forEach((L, i) => { if (save.stars[L.id] < save.stars[LEVELS[best].id]) best = i; });
-  return best;
+  const p = save.prog;
+  return { lesson: Math.min(LESSONS.length, Math.max(1, p.lesson | 0)), idx: Math.min(LEVELS.length, Math.max(1, p.step | 0)) - 1 };
 }
 function drawLevels() {
   $('levels').innerHTML = LEVELS.map((L, i) => {
-    const st = save.stars[L.id] || 0, open = unlocked(i);
+    const st = save.stars[starKey(G.lesson, L.id)] || 0, p = save.prog;
+    const open = G.lesson < p.lesson || i < p.step;
     return `<div class="lv${open ? '' : ' lock'}${i === G.idx ? ' sel' : ''}" aria-label="Level ${L.id}"><b>${L.id}</b><span class="st">${[0, 1, 2].map(k => STAR_SVG(k < st)).join('')}</span></div>`;
   }).join('');
   $('walletTitle').textContent = save.wallet || 0;
+  drawLesson();
+}
+// the lesson on the title, bottom left (START continues there): "Lesson 3 · Ss"; the HUD's empty wells show its letter
+function drawLesson() {
+  const L = LS();
+  $('lessonTag').innerHTML = `<span>Lesson ${L.n}</span><b>${L.tag}</b>`;
+  $('lessonTag').setAttribute('aria-label', `Lesson ${L.n}, ${L.label}`);
 }
 const lt = $('btnLang');
 const showLang = () => { lt.dataset.l = A.lang(); lt.setAttribute('aria-pressed', A.lang() === 'ko'); lt.querySelectorAll('.flag').forEach(f => f.classList.toggle('on', f.dataset.l === A.lang())); };
@@ -860,7 +902,7 @@ $('cHome').addEventListener('click', () => { A.sfx.tap(); toTitle(); });
 $('oHome').addEventListener('click', () => { A.sfx.tap(); toTitle(); });
 $('cAgain').addEventListener('click', () => startLevel(G.idx));
 $('oAgain').addEventListener('click', () => startLevel(G.idx));
-$('cNext').addEventListener('click', () => { const n = Math.min(LEVELS.length - 1, G.idx + 1); load(n); startLevel(n); });
+$('cNext').addEventListener('click', () => { const c = continueLevel(); load(c.idx, c.lesson); startLevel(c.idx, c.lesson); });
 addEventListener('resize', () => { E.onResize(); if (G.auto) pointHand($('bJump').classList.contains('guide') ? 'bJump' : $('joy').classList.contains('guide') ? 'joy' : null); });
 
 // ---------------------------------------------------------------- 3D pictures in the page
@@ -868,8 +910,13 @@ $('hand').innerHTML = '<img src="assets/img/hand.webp" alt="" draggable="false">
 document.querySelector('.bigheart').innerHTML = `<img src="${ICON.broken}" alt="" draggable="false">`;
 
 // ---------------------------------------------------------------- boot
-const qLevel = parseInt(qs.get('level'), 10);
-load(isFinite(qLevel) ? Math.min(LEVELS.length, Math.max(1, qLevel)) - 1 : continueLevel());
+// QA: ?lesson=N&step=K (or the old ?level=K for the world) — that becomes the saved place
+const qLesson = parseInt(qs.get('lesson'), 10), qStep = parseInt(qs.get('step') ?? qs.get('level'), 10);
+if (isFinite(qLesson) || isFinite(qStep)) {
+  save.prog = { lesson: Math.min(LESSONS.length, Math.max(1, isFinite(qLesson) ? qLesson : save.prog.lesson)),
+    step: Math.min(LEVELS.length, Math.max(1, isFinite(qStep) ? qStep : 1)), poor: 0 };
+}
+{ const c = continueLevel(); load(c.idx, c.lesson); }
 drawLevels();
 if (qs.has('nohint')) G.taught = true;
 if (qs.has('play')) startLevel(G.idx);
@@ -880,13 +927,14 @@ window.PR = {
   teleport(d, y, x = 0) { P.x = x; P.y = y; P.z = -d; P.vx = 0; P.vy = 0; P.vz = 0; P.grounded = false; P.air2 = false; G.camY = y; cam.snap = true; },
   move: (x, z) => { joy.on = x !== 0 || z !== 0; joy.x = x; joy.z = z; drawJoy(); },
   give(n) { save.wallet = (save.wallet || 0) + n; writeSave(); drawLevels(); },
-  clear: () => levelClear(), exit: () => toTitle(),   // tests
+  clear: () => levelClear(), exit: () => toTitle(), over: () => { G.hearts = 0; drawHearts(); gameOver(); },   // tests
+  get prog() { return { ...save.prog, playing: { lesson: G.lesson, step: G.idx + 1 } }; },   // tests
   env: E, tata: runner, get P() { return P; }, get lv() { return G.lv; }, get G() { return G; },   // tests
   sayCard: w => { app.classList.add('saying'); showSayCard(w, 0); const r = $('sayWord').getBoundingClientRect(); return { h: r.height, w: r.width, card: $('sayWord').parentElement.clientWidth, font: getComputedStyle($('sayWord')).fontSize }; },
   unlockAll() { for (const L of LEVELS) save.stars[L.id] = save.stars[L.id] || 1; drawLevels(); },   // tests
   load: i => { load(i); drawLevels(); },   // tests: a world on the title
   shop: () => $('btnShop').click(), buy: id => shopTap(id, document.body), turn: y => { G.shopYaw = y; },
-  get state() { return { screen: G.screen, phase: G.phase, x: P.x, y: P.y, z: P.z, d: -P.z, vx: P.vx, vy: P.vy, grounded: P.grounded, hearts: G.hearts, coins: G.coins, got: [...G.got], said: [...G.said], words: G.lv.words, wallet: save.wallet, worn: { ...save.worn }, demo: !!G.auto, t: G.t }; },
+  get state() { return { lesson: G.lesson, step: G.idx + 1, screen: G.screen, phase: G.phase, x: P.x, y: P.y, z: P.z, d: -P.z, vx: P.vx, vy: P.vy, grounded: P.grounded, hearts: G.hearts, coins: G.coins, got: [...G.got], said: [...G.said], words: G.lv.words, wallet: save.wallet, worn: { ...save.worn }, demo: !!G.auto, t: G.t }; },
   screenAt: (x, y, z) => toScreen(x, y, z),
   ready: fontsReady.then(() => new Promise(r => setTimeout(r, 300))),
 };

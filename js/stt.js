@@ -47,7 +47,10 @@
   }
   const words = s => (String(s).toLowerCase().match(/[a-z]+/g) || []);
   const SAME = { meat: ['meet'], mitt: ['mit', 'mitts'], mouse: ['mouses'], mice: [], mail: ['mails', 'male'], mask: ['masks'], mat: ['mats', 'matt'], match: ['matches'], mouth: ['mouths'], man: ['men'], monkey: ['monkeys'], mushroom: ['mushrooms'], mirror: ['mirrors', 'mira', 'mirra', 'miro', 'mirro'], moon: ['moons'], milk: ['milks'], mug: ['mugs', 'muck', 'mugg'], map: ['maps'], mop: ['mops'],
-    mat: ['matt', 'mats'], mail: ['male', 'mails'], mask: ['masks'], match: ['matches'], mice: ['mise'], mouth: ['mouths'] };
+    mat: ['matt', 'mats'], mail: ['male', 'mails'], mask: ['masks'], match: ['matches'], mice: ['mise'], mouth: ['mouths'],
+    // Phonics Run lessons 2-10 (2026-12-08): words whisper writes as a homophone or a plural
+    ax: ['axe', 'axes'], see: ['sea', 'c'], sun: ['son'], tie: ['thai', 'ties'], pie: ['pi', 'pies'], toe: ['tow', 'toes'], fin: ['finn', 'fins'],
+    tail: ['tale'], seal: ['seals'], sock: ['socks'], cab: ['cabs'], cap: ['caps'], cat: ['cats'], dog: ['dogs'], duck: ['ducks'], nut: ['nuts'] };
   const said = (w, text) => { const ws = words(text); return ws.includes(w) || (SAME[w] || []).some(x => ws.includes(x)); };
 
   STT.judge = async function (pcm16k, target, rivals) {

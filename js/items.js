@@ -15,8 +15,8 @@ const rimMats = RIMS.map(c => std(c, 0.5));
 const haloMat = new THREE.SpriteMaterial({ map: sparkTex, color: 0xfff6c0, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
 
 const faceCache = {};
-function faceTex(word) {
-  if (faceCache[word]) return faceCache[word];
+function faceTex(word, src = `assets/words/${word}.png`) {   // src: the lesson's picture (js/level.js picOf)
+  if (faceCache[src]) return faceCache[src];
   const S = 512;
   const t = canvasTex(S, S, g => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S); });
   const img = new Image();
@@ -30,19 +30,19 @@ function faceTex(word) {
     g.restore();
     t.needsUpdate = true;
   };
-  img.src = `assets/words/${word}.png`;
-  faceCache[word] = t;
+  img.src = src;
+  faceCache[src] = t;
   return t;
 }
 
 let rimNext = 0;
-export function makeCard(parent, word, isM, x, y, z = 0) {
+export function makeCard(parent, word, isM, x, y, z = 0, src) {
   const root = new THREE.Group(); root.position.set(x, y, z);
   const body = new THREE.Mesh(bodyGeo, rimMats[rimNext++ % rimMats.length]);
   body.castShadow = true;
   // the picture shows its own colours in every theme (unlit, not tone-mapped): a lit face took the pink sunset / night
   // light and the bloom and looked washed out (user: "카드가 뿌옇게 보이는 맵들도 있어")
-  const faceM = new THREE.MeshBasicMaterial({ map: faceTex(word), toneMapped: false });
+  const faceM = new THREE.MeshBasicMaterial({ map: faceTex(word, src), toneMapped: false });
   const face = new THREE.Mesh(faceGeo, faceM); face.position.z = 0.096;
   const halo = new THREE.Sprite(haloMat.clone()); halo.scale.setScalar(2.9); halo.position.z = -0.15;
   root.add(halo, body, face);

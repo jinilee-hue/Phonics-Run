@@ -12,14 +12,21 @@ import * as THREE from 'three';
 import * as E from './env.js';
 import * as W from './worlds.js';
 import { makeCard, makeCoin } from './items.js';
+import { LESSONS, LESSON_PHON } from './lessons.js';
+export { LESSONS };
 
 export const M_WORDS = ['moon', 'map', 'milk', 'mop', 'man', 'meat', 'mat', 'mitt', 'mouse', 'mug', 'mail',
   'monkey', 'mushroom', 'mirror', 'match', 'mice', 'mouth', 'mask'];
 export const OTHER_WORDS = ['egg', 'lid', 'ten', 'heart', 'fox', 'gift', 'kite', 'gate', 'doll'];
 // expected sounds per word (lesson pack FP.K.U1L1 + the server's G2P, phonics-kit cache/ph) — PhonicsAPI.judge's table
-export const PHON = {"moon":["m","uw","n"],"map":["m","ae","p"],"milk":["m","ih","l","k"],"mop":["m","aa","p"],"man":["m","ae","n"],"meat":["m","iy","t"],"mat":["m","ae","t"],"mitt":["m","ih","t"],"mouse":["m","aw","s"],"mug":["m","ah","g"],"mail":["m","ey","l"],"mask":["m","ae","s","k"],"monkey":["m","ah","ng","k","iy"],"mushroom":["m","ah","sh","r","uw","m"],"mirror":["m","ih","r","er"],"match":["m","ae","ch"],"mice":["m","ay","s"],"mouth":["m","aw","dh"],"egg":["eh","g"],"lid":["l","ih","d"],"ten":["t","eh","n"],"heart":["hh","aa","r","t"],"fox":["f","aa","k","s"],"gift":["g","ih","f","t"],"kite":["k","ay","t"],"gate":["g","ey","t"],"doll":["d","aa","l"]};
-const isM = w => M_WORDS.includes(w);
+// (lessons 2-10: js/lessons.js LESSON_PHON; lesson 1's own values win)
+export const PHON = { ...LESSON_PHON, ...{"moon":["m","uw","n"],"map":["m","ae","p"],"milk":["m","ih","l","k"],"mop":["m","aa","p"],"man":["m","ae","n"],"meat":["m","iy","t"],"mat":["m","ae","t"],"mitt":["m","ih","t"],"mouse":["m","aw","s"],"mug":["m","ah","g"],"mail":["m","ey","l"],"mask":["m","ae","s","k"],"monkey":["m","ah","ng","k","iy"],"mushroom":["m","ah","sh","r","uw","m"],"mirror":["m","ih","r","er"],"match":["m","ae","ch"],"mice":["m","ay","s"],"mouth":["m","aw","dh"],"egg":["eh","g"],"lid":["l","ih","d"],"ten":["t","eh","n"],"heart":["hh","aa","r","t"],"fox":["f","aa","k","s"],"gift":["g","ih","f","t"],"kite":["k","ay","t"],"gate":["g","ey","t"],"doll":["d","aa","l"]} };
 const L_ = -1.4, R_ = 1.4;
+
+/** lesson n (1..10) of js/lessons.js */
+export const lessonOf = n => LESSONS[Math.min(LESSONS.length, Math.max(1, n | 0)) - 1];
+/** the picture of a word in lesson n (lesson 1: the game's PNGs; the others: the pack's picture, PNG when it is the same) */
+export const picOf = (n, w) => `assets/words/${lessonOf(n).img[w] || w + '.png'}`;
 
 export const LEVELS = [
   {
@@ -106,10 +113,30 @@ export const LEVELS = [
   },
 ];
 
-/** build a level's world; returns platforms, items, gate and bounds (z = -d).
+/** world idx (0..4) of lesson n — the lessons (FPR K 1-10) are the learning level, the five worlds the steps inside one
+ *  (phonics-kit README 「공통 규칙: 레벨」). Lesson 1 = the worlds as they were. Another lesson keeps every world's ground,
+ *  coins and card places and puts its own words on the cards: the 18 picture cards of the five worlds take the lesson's
+ *  sound words in turn and the 9 trap cards its traps in turn — a lesson with fewer words (Nn 6, Pp 7) deals them again
+ *  in the later worlds, never twice in one world (each world has ≤ 4 picture and ≤ 2 trap cards). */
+export function course(n, idx) {
+  const base = LEVELS[idx], Ls = lessonOf(n);
+  if (Ls.n === 1) return { ...base, lesson: Ls };
+  let k = 0, j = 0;
+  LEVELS.slice(0, idx).forEach(L => L.items.forEach(it => { if (it[0] === 'c') { if (M_WORDS.includes(it[1])) k++; else j++; } }));
+  const items = base.items.map(it => {
+    if (it[0] !== 'c') return it;
+    const m = [...it];
+    m[1] = M_WORDS.includes(it[1]) ? Ls.targets[k++ % Ls.targets.length] : Ls.traps[j++ % Ls.traps.length];
+    return m;
+  });
+  return { ...base, items, lesson: Ls };
+}
+
+/** build a level's world (a course(n, idx)); returns platforms, items, gate and bounds (z = -d).
  *  side = the side-view version: one lane (cards, coins and steps on the middle line — traps have to be jumped),
  *  sideways lifts move up and down instead, scenery only on the far side, the gate turned to face the camera */
 export function buildLevel(L, side = false) {
+  const Ls = L.lesson || lessonOf(1), isM = w => Ls.targets.includes(w);
   W.setSide(side);
   const X = x => (side ? 0 : x);
   E.applyTheme(L.theme);
@@ -180,7 +207,7 @@ export function buildLevel(L, side = false) {
   }
   const topAt = (x, z) => { let best = 0; for (const p of plats) if (x >= p.x0 - 0.3 && x <= p.x1 + 0.3 && z >= p.zMin - 0.3 && z <= p.zMax + 0.3) best = Math.max(best, p.top); return best; };
   for (const it of itemsIn) {
-    if (it[0] === 'c') { const [, w, d, x0, y] = it, x = X(x0); items.push(makeCard(root, w, isM(w), x, y ?? topAt(x, -d) + 1.15, -d)); }
+    if (it[0] === 'c') { const [, w, d, x0, y] = it, x = X(x0); items.push(makeCard(root, w, isM(w), x, y ?? topAt(x, -d) + 1.15, -d, picOf(Ls.n, w))); }
     else if (it[0] === 'row') {
       const [, d0, d1, x0, y, n] = it, x = X(x0);
       for (let i = 0; i < n; i++) items.push(makeCoin(root, x, y, -(d0 + (d1 - d0) * (n > 1 ? i / (n - 1) : 0.5))));
