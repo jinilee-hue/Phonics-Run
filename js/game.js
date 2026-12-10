@@ -912,11 +912,13 @@ $('hand').innerHTML = '<img src="assets/img/hand.webp" alt="" draggable="false">
 document.querySelector('.bigheart').innerHTML = `<img src="${ICON.broken}" alt="" draggable="false">`;
 
 // ---------------------------------------------------------------- boot
-// QA: ?lesson=N&step=K (or the old ?level=K for the world) — that becomes the saved place
+// ?lesson=N — a lesson's own link (Constella content per lesson, user 2026-12-10): the level the child reached in THAT lesson goes on, another lesson's place starts it at level 1;
+// QA: &step=K (or the old ?level=K for the world) sets the world too. Either becomes the saved place.
 const qLesson = parseInt(qs.get('lesson'), 10), qStep = parseInt(qs.get('step') ?? qs.get('level'), 10);
 if (isFinite(qLesson) || isFinite(qStep)) {
-  save.prog = { lesson: Math.min(LESSONS.length, Math.max(1, isFinite(qLesson) ? qLesson : save.prog.lesson)),
-    step: Math.min(LEVELS.length, Math.max(1, isFinite(qStep) ? qStep : 1)), poor: 0 };
+  const lesson = Math.min(LESSONS.length, Math.max(1, isFinite(qLesson) ? qLesson : save.prog.lesson));
+  const same = lesson === save.prog.lesson;
+  save.prog = { lesson, step: Math.min(LEVELS.length, Math.max(1, isFinite(qStep) ? qStep : same ? save.prog.step : 1)), poor: same ? save.prog.poor | 0 : 0 };
 }
 { const c = continueLevel(); load(c.idx, c.lesson); }
 drawLevels();
