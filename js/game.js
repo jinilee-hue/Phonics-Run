@@ -817,11 +817,10 @@ function drawLevels() {
   $('walletTitle').textContent = save.wallet || 0;
   drawLesson();
 }
-// the lesson on the title, bottom left (START continues there): "Lesson 3 · Ss"; the HUD's empty wells show its letter
+// the lesson's letter on the coins and the HUD's empty wells — no lesson badge on the title (user 2026-12-11: "run 게임에
+// 레벨 표시는 넣지마")
 function drawLesson() {
   const L = LS();
-  $('lessonTag').innerHTML = `<span>Lesson ${L.n}</span><b>${L.tag}</b>`;
-  $('lessonTag').setAttribute('aria-label', `Lesson ${L.n}, ${L.label}`);
   if (L.sound !== coinCh) { coinCh = L.sound; setCoinLetter(L.sound); refreshCoin(L.sound); }   // the coins carry the lesson's letter
 }
 let coinCh = 'm';
